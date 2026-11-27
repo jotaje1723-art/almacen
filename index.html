@@ -94,6 +94,7 @@ nav button .i{font-size:18px;line-height:1}
   #cartClose{display:block;position:absolute;right:12px;top:10px;background:none;border:0;font-size:22px}
   #cartFab{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:15;box-shadow:0 6px 20px rgba(59,91,253,.4);border-radius:14px;padding:14px}
   #cartFab.show{display:block}
+  body.hasCart #v-tienda{padding-bottom:80px}
   body.client #cartFab{bottom:calc(14px + env(safe-area-inset-bottom))}
   body.client{padding-bottom:80px}
   #toast{bottom:calc(140px + env(safe-area-inset-bottom))}
@@ -136,7 +137,7 @@ nav button .i{font-size:18px;line-height:1}
       <div class="bar"><i id="recBar"></i></div>
       <div class="row camBtns" style="margin-top:10px">
         <button class="btn" id="bCam">Activar cámara</button>
-        <button class="btn bad" id="bRec" disabled>● Grabar (6 s)</button>
+        <button class="btn bad" id="bRec">● Grabar (6 s)</button>
         <button class="btn sec" id="bStop" disabled>■ Parar</button>
         <label class="btn sec" style="flex-direction:row;color:var(--ink);font-size:inherit">Subir vídeo<input type="file" id="fVid" accept="video/*" hidden></label>
       </div>
@@ -280,10 +281,10 @@ function step(n){[1,2,3].forEach(i=>$('#s'+i).classList.toggle('on',i<=n))}
 async function startCam(){
   if(!navigator.mediaDevices?.getUserMedia){toast('Tu navegador no permite usar la cámara aquí. Usa "Subir vídeo".');return}
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
-    vid.srcObject=stream;await vid.play();$('#bRec').disabled=false;$('#bCam').textContent='Cámara activa';$('#bCam').disabled=true}
-  catch(e){toast('No se pudo acceder a la cámara: '+e.message)}
+    vid.srcObject=stream;await vid.play();$('#bCam').textContent='Cámara activa';$('#bCam').disabled=true}
+  catch(e){stream=null;toast(e.name==='NotAllowedError'?'Permiso de cámara denegado. Actívalo en los ajustes del navegador para esta web.':e.name==='NotFoundError'?'No se encontró ninguna cámara. Usa "Subir vídeo".':'No se pudo acceder a la cámara: '+e.message)}
 }
-function stopCam(){if(timer)stopRec();if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}vid.srcObject=null;$('#bCam').disabled=false;$('#bCam').textContent='Activar cámara';$('#bRec').disabled=true}
+function stopCam(){if(timer)stopRec();if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}vid.srcObject=null;$('#bCam').disabled=false;$('#bCam').textContent='Activar cámara'}
 function mk(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 function grab(src){const w=src.videoWidth,h=src.videoHeight;if(!w)return;const sc=Math.min(1,1080/Math.max(w,h));const c=mk(Math.round(w*sc),Math.round(h*sc));c.getContext('2d').drawImage(src,0,0,c.width,c.height);frames.push({c,score:sharpness(c)})}
 function sharpness(c){ // varianza del laplaciano
@@ -299,7 +300,7 @@ function startRec(){
   timer=setInterval(()=>{grab(vid);const el=(performance.now()-t0)/1000;$('#recBar').style.width=Math.min(100,el/6*100)+'%';if(el>=6)stopRec()},200);
 }
 function stopRec(){
-  clearInterval(timer);timer=null;$('#recBadge').style.display='none';$('#bStop').disabled=true;$('#bRec').disabled=!stream;$('#recBar').style.width='0';
+  clearInterval(timer);timer=null;$('#recBadge').style.display='none';$('#bStop').disabled=true;$('#bRec').disabled=false;$('#recBar').style.width='0';
   try{rec&&rec.state!=='inactive'&&rec.stop()}catch(e){}
   pickFrames();
 }
@@ -374,7 +375,8 @@ function doRender(){if(!chosen)return;const r=renderProduct(chosen,{remove:$('#o
   $('#renderNote').textContent=$('#oRemove').checked&&!r.ok?'No se pudo separar el producto del fondo: prueba otra sensibilidad, otro fotograma o un fondo más liso.':r.ok?'Fondo eliminado. Ajusta la sensibilidad si el recorte no es perfecto.':''}
 ['oRemove','oTol','oTheme'].forEach(id=>$('#'+id).addEventListener(id==='oTol'?'change':'input',doRender));
 function resetReg(){chosen=null;frames=[];$('#frames').innerHTML='';$('#framesBox').style.display='none';$('#renderBox').style.display='none';$('#renderEmpty').style.display='block';['pName','pPrice','pDesc'].forEach(i=>$('#'+i).value='');$('#pStock').value=1;step(1)}
-$('#bCam').onclick=startCam;$('#bRec').onclick=()=>{step(1);startRec()};$('#bStop').onclick=stopRec;
+$('#bCam').onclick=startCam;
+$('#bRec').onclick=async()=>{if(timer)return;if(!stream){await startCam();if(!stream)return;await new Promise(r=>setTimeout(r,400))}step(1);startRec()};$('#bStop').onclick=stopRec;
 $('#fVid').onchange=e=>{const f=e.target.files[0];if(f)fromFile(f);e.target.value=''};
 $('#bReset').onclick=resetReg;
 $('#bSave').onclick=async()=>{
@@ -393,7 +395,7 @@ function renderShop(){
   $('#cartList').innerHTML=ids.length?ids.map(id=>{const p=P.find(x=>x.id===id);tot+=p.price*cart[id];return`<div class="ci"><img src="${p.img}"><div class="n">${esc(p.name)}<div class="mute">${money(p.price)}</div></div><div class="qty"><button data-dec="${id}">−</button><b>${cart[id]}</b><button data-inc="${id}">+</button></div></div>`}).join(''):'<p class="mute">Aún no has añadido productos.</p>';
   $('#cartTot').textContent=money(tot);
   const n=Object.values(cart).reduce((a,b)=>a+b,0);
-  $('#cartFab').textContent=`🛒 Ver pedido · ${n} ${n===1?'artículo':'artículos'} · ${money(tot)}`;$('#cartFab').classList.toggle('show',n>0);
+  $('#cartFab').textContent=`🛒 Ver pedido · ${n} ${n===1?'artículo':'artículos'} · ${money(tot)}`;$('#cartFab').classList.toggle('show',n>0);document.body.classList.toggle('hasCart',n>0);
   if(!n)$('#cart').classList.remove('open');
 }
 $('#cartFab').onclick=()=>$('#cart').classList.add('open');
@@ -428,7 +430,9 @@ async function restock(o,sign){for(const i of o.items){const p=P.find(x=>x.id===
 $('#ordList').addEventListener('change',async e=>{const id=e.target.dataset.st;if(!id)return;const o=O.find(x=>x.id===id),ns=e.target.value;
   if(ns==='cancelado'&&o.status!=='cancelado')await restock(o,1);if(o.status==='cancelado'&&ns!=='cancelado')await restock(o,-1);
   o.status=ns;await put('orders',o);toast('Estado actualizado');load()});
-$('#ordList').addEventListener('click',async e=>{const id=e.target.dataset.odel;if(!id)return;if(confirm('¿Eliminar este pedido? (no repone stock)')){await del('orders',id);load()}});
+$('#ordList').addEventListener('click',async e=>{const id=e.target.dataset.odel;if(!id)return;const o=O.find(x=>x.id===id);const open=o.status==='pendiente'||o.status==='preparado';
+  if(!confirm(open?'¿Eliminar este pedido? Las unidades volverán al stock.':'¿Eliminar este pedido del historial?'))return;
+  if(open)await restock(o,1);await del('orders',id);toast('Pedido eliminado');load()});
 
 /* ---------- Ajustes, exportación ---------- */
 function fillSet(){$('#sShop').value=S.shop;$('#sPhone').value=S.phone;$('#sCur').value=S.currency;$('#shopTitle').textContent='📦 '+S.shop}
@@ -436,7 +440,7 @@ $('#bSaveSet').onclick=()=>{S={shop:$('#sShop').value.trim()||'Mi Almacén',phon
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function exportCatalog(){
   if(!P.length)return toast('Añade productos antes de exportar');
-  if(!S.phone&&!confirm('No has configurado un WhatsApp en Ajustes. Los clientes solo podrán copiar su pedido. ¿Continuar?'))return;
+  if(!S.phone)toast('Aviso: sin WhatsApp en Ajustes, tus clientes solo podrán copiar su pedido');
   const data=JSON.stringify({shop:S.shop,phone:S.phone,currency:S.currency,products:P.filter(p=>p.stock>0).map(({id,name,price,desc,img,stock})=>({id,name,price,desc,img,stock}))}).replace(/</g,'\\u003c');
   const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(S.shop)} · Catálogo</title><style>
 body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#f4f5f8;color:#1c2030}header{background:#fff;border-bottom:1px solid #e3e6ee;padding:14px 16px;position:sticky;top:0;z-index:2;display:flex;align-items:center}h1{font-size:19px;margin:0;flex:1}
